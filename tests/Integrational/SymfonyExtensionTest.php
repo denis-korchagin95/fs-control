@@ -18,6 +18,7 @@ use function mkdir;
 use function rewind;
 use function rmdir;
 use function scandir;
+use function sort;
 use function str_contains;
 use function stream_get_contents;
 use function sys_get_temp_dir;
@@ -197,7 +198,7 @@ class SymfonyExtensionTest extends TestCase
                 self::NOT_EXCLUDED_CATEGORY => ['src/Domain/Entity', 'src/Domain/View'],
                 self::BROKEN_CATEGORY => ['config/services.yaml::../src/{Missing,Gone}'],
             ],
-            $application->collectExtensionBaselineFindings(),
+            $this->sortedFindings($application),
         );
     }
 
@@ -263,7 +264,7 @@ class SymfonyExtensionTest extends TestCase
                 self::NOT_EXCLUDED_CATEGORY => ['src/Domain/Entity', 'src/Domain/View'],
                 self::BROKEN_CATEGORY => ['config/services.yaml::%kernel.project_dir%/src/Missing'],
             ],
-            $application->collectExtensionBaselineFindings(),
+            $this->sortedFindings($application),
         );
     }
 
@@ -376,6 +377,21 @@ class SymfonyExtensionTest extends TestCase
             . $notExcludedIdentity . "\n",
         );
         return $path;
+    }
+
+    /**
+     * The directory listing order depends on the filesystem, so the findings are compared sorted.
+     *
+     * @return array<string, string[]>
+     */
+    private function sortedFindings(Application $application): array
+    {
+        $findings = $application->collectExtensionBaselineFindings();
+        foreach ($findings as $category => $identities) {
+            sort($identities);
+            $findings[$category] = $identities;
+        }
+        return $findings;
     }
 
     private function useProjectDir(string $projectDir): void

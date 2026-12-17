@@ -62,6 +62,19 @@ services:
 
 Alternatives that do not exist are ignored; the pattern is reported as broken only when none of them exists.
 
+To resolve `%kernel.project_dir%` in `resource` and `exclude`, set `project_dir` to your Symfony project directory:
+
+```yaml
+fs_control:
+  symfony_exclude_service_checker:
+    project_dir: .
+    configs:
+      - config/services.yaml
+```
+
+Without `project_dir`, a section that uses `%kernel.project_dir%` is skipped.
+A `project_dir` that does not exist is an error.
+
 The output may include extension's section something like this after that:
 
 ```output

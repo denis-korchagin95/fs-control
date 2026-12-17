@@ -7,6 +7,7 @@ namespace FsControl\Test\Integrational;
 use FsControl\Baseline\Baseline;
 use FsControl\Core\PathNormalizer;
 use FsControl\Core\Application;
+use FsControl\Exception\ExtensionException;
 use FsControl\Loader\ConfigurationLoader;
 use FsControl\Loader\DirectoryTreeLoader;
 use PHPUnit\Framework\TestCase;
@@ -203,6 +204,106 @@ class SymfonyExtensionTest extends TestCase
     /**
      * @test
      */
+    public function itShouldResolveTheProjectDirParameterWhenProjectDirIsConfigured(): void
+    {
+        $this->useProjectDir($this->baseDir);
+        file_put_contents(
+            $this->baseDir . '/config/services.yaml',
+            "services:\n  'App\\\\':\n    resource: '%kernel.project_dir%/src/'\n"
+            . "    exclude: '%kernel.project_dir%/src/{Domain/Entity,Kernel.php}'\n",
+        );
+
+        $application = $this->buildApplication(null);
+        $application->run();
+
+        self::assertSame(
+            [self::NOT_EXCLUDED_CATEGORY => ['src/Domain/View']],
+            $application->collectExtensionBaselineFindings(),
+        );
+    }
+
+    /**
+     * @test
+     */
+    public function itShouldResolveTheProjectDirParameterInAGlobExclude(): void
+    {
+        $this->useProjectDir($this->baseDir);
+        file_put_contents(
+            $this->baseDir . '/config/services.yaml',
+            "services:\n  'App\\\\':\n    resource: '../src'\n"
+            . "    exclude:\n      - '%kernel.project_dir%/src/Domain/E*'\n",
+        );
+
+        $application = $this->buildApplication(null);
+        $application->run();
+
+        self::assertSame(
+            [self::NOT_EXCLUDED_CATEGORY => ['src/Domain/View']],
+            $application->collectExtensionBaselineFindings(),
+        );
+    }
+
+    /**
+     * @test
+     */
+    public function itShouldReportAMissingProjectDirPathAsBrokenWithTheOriginalPattern(): void
+    {
+        $this->useProjectDir($this->baseDir);
+        file_put_contents(
+            $this->baseDir . '/config/services.yaml',
+            "services:\n  'App\\\\':\n    resource: '../src'\n"
+            . "    exclude: '%kernel.project_dir%/src/Missing'\n",
+        );
+
+        $application = $this->buildApplication(null);
+        $application->run();
+
+        self::assertSame(
+            [
+                self::NOT_EXCLUDED_CATEGORY => ['src/Domain/Entity', 'src/Domain/View'],
+                self::BROKEN_CATEGORY => ['config/services.yaml::%kernel.project_dir%/src/Missing'],
+            ],
+            $application->collectExtensionBaselineFindings(),
+        );
+    }
+
+    /**
+     * @test
+     */
+    public function itShouldSkipASectionUsingTheProjectDirParameterWithoutProjectDir(): void
+    {
+        file_put_contents(
+            $this->baseDir . '/config/services.yaml',
+            "services:\n"
+            . "  'App\\\\':\n    resource: '../src'\n    exclude: '%kernel.project_dir%/src/Domain/Entity'\n"
+            . "  'Other\\\\':\n    resource: '%kernel.project_dir%/src'\n    exclude: '../src/Domain/Entity'\n",
+        );
+
+        $application = $this->buildApplication(null);
+        $application->run();
+
+        [$succeeded] = $this->terminate($application);
+
+        self::assertTrue($succeeded);
+        self::assertSame([], $application->collectExtensionBaselineFindings());
+    }
+
+    /**
+     * @test
+     */
+    public function itShouldFailOnANonExistentProjectDir(): void
+    {
+        $this->useProjectDir($this->baseDir . '/missing');
+
+        $this->expectException(ExtensionException::class);
+        $this->expectExceptionMessage('Cannot resolve a project_dir');
+
+        $this->buildApplication(null);
+    }
+
+    /**
+     * @test
+     */
     public function itShouldExpandGlobConfigsToMatchingFiles(): void
     {
         // a "*" configs entry is expanded as a glob, so the single services.yaml is still found
@@ -277,18 +378,28 @@ class SymfonyExtensionTest extends TestCase
         return $path;
     }
 
+    private function useProjectDir(string $projectDir): void
+    {
+        file_put_contents(
+            $this->baseDir . '/config.yaml',
+            $this->fsControlConfig($this->baseDir . '/config/services.yaml', $projectDir),
+        );
+    }
+
     private function relativize(string $output): string
     {
         return str_replace($this->baseDir . DIRECTORY_SEPARATOR, '', $output);
     }
 
-    private function fsControlConfig(string $configsEntry): string
+    private function fsControlConfig(string $configsEntry, ?string $projectDir = null): string
     {
+        $projectDirLine = $projectDir === null ? '' : "\n    project_dir: " . $projectDir;
+
         return <<<YAML
         fs_control:
           extensions:
             - FsControl\\BuiltInExtension\\SymfonyExcludeServiceChecker\\Extension
-          symfony_exclude_service_checker:
+          symfony_exclude_service_checker:{$projectDirLine}
             configs:
               - {$configsEntry}
           paths:

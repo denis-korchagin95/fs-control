@@ -32,6 +32,7 @@ class Extension implements ExtensionInterface, BaselineAwareExtension
          *     fs_control?: array{
          *         symfony_exclude_service_checker?: array{
          *             configs?: string[],
+         *             project_dir?: string,
          *         },
          *     },
          * } $rawConfiguration
@@ -44,13 +45,34 @@ class Extension implements ExtensionInterface, BaselineAwareExtension
                 'Cannot fetch a current working directory!',
             );
         }
+        $projectDir = $this->resolveProjectDir(
+            $rawConfiguration['fs_control'][self::CONFIG_KEY]['project_dir'] ?? null,
+        );
         $config = new Config();
         $application->setExtensionInfo(self::EXTENSION_INFO_KEY_CONFIG, $config);
         foreach ($rawConfiguration['fs_control'][self::CONFIG_KEY]['configs'] ?? [] as $rawConfigPath) {
             foreach ($this->resolveConfigPaths($rawConfigPath, $cwd) as $configPath) {
-                $this->processConfig($config, $configPath, $cwd);
+                $this->processConfig($config, $configPath, $cwd, $projectDir);
             }
         }
+    }
+
+    /**
+     * @throws ExtensionException
+     */
+    private function resolveProjectDir(?string $rawProjectDir): ?string
+    {
+        if ($rawProjectDir === null) {
+            return null;
+        }
+        $projectDir = realpath($rawProjectDir);
+        if ($projectDir === false || ! is_dir($projectDir)) {
+            throw new ExtensionException(
+                self::class,
+                'Cannot resolve a project_dir "' . $rawProjectDir . '"!',
+            );
+        }
+        return $projectDir;
     }
 
     /**
@@ -83,7 +105,7 @@ class Extension implements ExtensionInterface, BaselineAwareExtension
     /**
      * @throws ExtensionException
      */
-    private function processConfig(Config $config, string $configPath, string $cwd): void
+    private function processConfig(Config $config, string $configPath, string $cwd, ?string $projectDir): void
     {
         $configDir = dirname($configPath);
         $result = chdir($configDir);
@@ -106,19 +128,32 @@ class Extension implements ExtensionInterface, BaselineAwareExtension
             if ($resource === null) {
                 continue;
             }
+            // A section using %kernel.project_dir% is skipped when "project_dir" is not configured.
+            $resource = self::resolveParameters($resource, $projectDir);
+            if ($resource === null) {
+                continue;
+            }
+            $excludePatterns = [];
+            // Symfony accepts "exclude" both as a single string and as a list of strings.
+            foreach ((array) ($serviceConfig['exclude'] ?? []) as $excludePattern) {
+                $resolvedPattern = self::resolveParameters($excludePattern, $projectDir);
+                if ($resolvedPattern === null) {
+                    continue 2;
+                }
+                $excludePatterns[] = [$excludePattern, $resolvedPattern];
+            }
             $resourcePath = realpath($resource);
             if ($resourcePath === false) {
-                // Unresolvable resource (a glob like ".../Controller/*", a %kernel.project_dir%/...
-                // parameter, or a path that no longer exists). It can never equal a scanned root,
+                // Unresolvable resource (a glob like ".../Controller/*", an unknown parameter,
+                // or a path that no longer exists). It can never equal a scanned root,
                 // so it cannot participate in the exclude check — skip it instead of aborting.
                 continue;
             }
             $excludePaths = [];
             $brokePaths = [];
-            // Symfony accepts "exclude" both as a single string and as a list of strings.
-            foreach ((array) ($serviceConfig['exclude'] ?? []) as $excludePattern) {
+            foreach ($excludePatterns as [$excludePattern, $resolvedPattern]) {
                 $isResolved = false;
-                foreach (self::expandBraces($excludePattern) as $excludePathPattern) {
+                foreach (self::expandBraces($resolvedPattern) as $excludePathPattern) {
                     $excludePath = $this->resolveExcludePath($excludePathPattern, $configDir);
                     if ($excludePath === null) {
                         continue;
@@ -157,7 +192,7 @@ class Extension implements ExtensionInterface, BaselineAwareExtension
     private function resolveExcludePath(string $excludePathPattern, string $configDir): ?string
     {
         if (str_contains($excludePathPattern, '*')) {
-            $regexp = '/^((?:..\/)+)/';
+            $regexp = '/^((?:\.\.\/)+)/';
             if (preg_match($regexp, $excludePathPattern, $matches) === 1) {
                 $tempDir = realpath($configDir . '/' . $matches[0]);
                 if ($tempDir === false) {
@@ -172,6 +207,33 @@ class Extension implements ExtensionInterface, BaselineAwareExtension
         }
         $excludePath = realpath($excludePathPattern);
         return $excludePath === false ? null : $excludePath;
+    }
+
+    /**
+     * Substitutes %kernel.project_dir% and unescapes "%%" the way Symfony does.
+     * Returns null when the value uses %kernel.project_dir% but no project dir is configured.
+     */
+    private static function resolveParameters(string $value, ?string $projectDir): ?string
+    {
+        $isUnresolved = false;
+        $resolved = preg_replace_callback(
+            '/%%|%kernel\.project_dir%/',
+            static function (array $matches) use ($projectDir, &$isUnresolved): string {
+                if ($matches[0] === '%%') {
+                    return '%';
+                }
+                if ($projectDir === null) {
+                    $isUnresolved = true;
+                    return $matches[0];
+                }
+                return $projectDir;
+            },
+            $value,
+        );
+        if ($resolved === null || $isUnresolved) {
+            return null;
+        }
+        return $resolved;
     }
 
     /**

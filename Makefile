@@ -7,11 +7,14 @@ COMPOSER ?= $(DOCKER_RUN) composer:2 composer
 
 .DEFAULT_GOAL := check
 
-.PHONY: check install phpstan phpcs phpunit
+.PHONY: check install audit phpstan phpcs phpunit
 
-check: phpstan phpcs phpunit
+check: audit phpstan phpcs phpunit
 
 install: vendor
+
+audit:
+	$(COMPOSER) audit --locked --no-interaction
 
 vendor: composer.json composer.lock
 	$(COMPOSER) install --prefer-dist --no-progress --no-interaction

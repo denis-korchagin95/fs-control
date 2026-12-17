@@ -12,7 +12,6 @@
         "issues": "https://github.com/denis-korchagin95/fs-control/issues"
     },
     "require-dev": {
-        "roave/security-advisories": "dev-latest",
         "phpunit/phpunit": "^9.5",
         "phpstan/phpstan": "^2.0",
         "mikey179/vfsstream": "^1.6",

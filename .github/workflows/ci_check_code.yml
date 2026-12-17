@@ -13,6 +13,17 @@ on:
   workflow_dispatch:
 
 jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.1"
+          coverage: none
+      - name: Run Composer audit
+        run: composer audit --locked --no-interaction
   phpstan:
     runs-on: ubuntu-latest
     steps:

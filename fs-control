@@ -53,7 +53,7 @@ const CLI_CODE_UNBOUNDED_PATHS = 4;
 const CLI_CODE_EXTENSION_ERROR = 5;
 const CLI_CODE_STALE_BASELINE = 6;
 const CLI_CODE_DEPRECATED_PATHS = 7;
-const VERSION = '1.4.1';
+const VERSION = '1.6.0';
 
 $configFile = null;
 

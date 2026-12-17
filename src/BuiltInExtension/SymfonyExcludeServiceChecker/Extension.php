@@ -96,7 +96,7 @@ class Extension implements ExtensionInterface, BaselineAwareExtension
         /** @var array{
          *     services?: array<string, array{
          *         resource?: string,
-         *         exclude?: string[],
+         *         exclude?: string|string[],
          *     }>
          * } $yamlConfig
          */
@@ -115,7 +115,8 @@ class Extension implements ExtensionInterface, BaselineAwareExtension
             }
             $excludePaths = [];
             $brokePaths = [];
-            foreach ($serviceConfig['exclude'] ?? [] as $excludePathPattern) {
+            // Symfony accepts "exclude" both as a single string and as a list of strings.
+            foreach ((array) ($serviceConfig['exclude'] ?? []) as $excludePathPattern) {
                 if (str_contains($excludePathPattern, '*')) {
                     $regexp = '/^((?:..\/)+)/';
                     if (preg_match($regexp, $excludePathPattern, $matches) === 1) {

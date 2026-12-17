@@ -116,30 +116,19 @@ class Extension implements ExtensionInterface, BaselineAwareExtension
             $excludePaths = [];
             $brokePaths = [];
             // Symfony accepts "exclude" both as a single string and as a list of strings.
-            foreach ((array) ($serviceConfig['exclude'] ?? []) as $excludePathPattern) {
-                if (str_contains($excludePathPattern, '*')) {
-                    $regexp = '/^((?:..\/)+)/';
-                    if (preg_match($regexp, $excludePathPattern, $matches) === 1) {
-                        $tempDir = realpath($configDir . '/' . $matches[0]);
-                        if ($tempDir === false) {
-                            throw new ExtensionException(
-                                self::class,
-                                'Cannot resolve an exclude path "' . $excludePathPattern . '"!',
-                            );
-                        }
-                        $excludePathWithGlob = $tempDir . str_replace($matches[0], '/', $excludePathPattern);
-                        $excludePaths[] = $excludePathWithGlob;
+            foreach ((array) ($serviceConfig['exclude'] ?? []) as $excludePattern) {
+                $isResolved = false;
+                foreach (self::expandBraces($excludePattern) as $excludePathPattern) {
+                    $excludePath = $this->resolveExcludePath($excludePathPattern, $configDir);
+                    if ($excludePath === null) {
                         continue;
                     }
-                    $excludePaths[] = $excludePathPattern;
-                    continue;
+                    $excludePaths[] = $excludePath;
+                    $isResolved = true;
                 }
-                $excludePath = realpath($excludePathPattern);
-                if ($excludePath === false) {
-                    $brokePaths[] = $excludePathPattern;
-                    continue;
+                if (! $isResolved) {
+                    $brokePaths[] = $excludePattern;
                 }
-                $excludePaths[] = $excludePath;
             }
             if (count($excludePaths) === 0 && count($brokePaths) === 0) {
                 continue;
@@ -160,6 +149,77 @@ class Extension implements ExtensionInterface, BaselineAwareExtension
                 'Cannot change current working directory to "' . $cwd . '!"',
             );
         }
+    }
+
+    /**
+     * @throws ExtensionException
+     */
+    private function resolveExcludePath(string $excludePathPattern, string $configDir): ?string
+    {
+        if (str_contains($excludePathPattern, '*')) {
+            $regexp = '/^((?:..\/)+)/';
+            if (preg_match($regexp, $excludePathPattern, $matches) === 1) {
+                $tempDir = realpath($configDir . '/' . $matches[0]);
+                if ($tempDir === false) {
+                    throw new ExtensionException(
+                        self::class,
+                        'Cannot resolve an exclude path "' . $excludePathPattern . '"!',
+                    );
+                }
+                return $tempDir . str_replace($matches[0], '/', $excludePathPattern);
+            }
+            return $excludePathPattern;
+        }
+        $excludePath = realpath($excludePathPattern);
+        return $excludePath === false ? null : $excludePath;
+    }
+
+    /**
+     * Expands "{a,b}" alternatives (nested ones too) like Symfony's glob does:
+     * "../src/{Entity,Kernel.php}" becomes ["../src/Entity", "../src/Kernel.php"].
+     *
+     * @return string[]
+     */
+    private static function expandBraces(string $pattern): array
+    {
+        $start = strpos($pattern, '{');
+        if ($start === false) {
+            return [$pattern];
+        }
+        $depth = 0;
+        $alternatives = [];
+        $alternativeStart = $start + 1;
+        $length = strlen($pattern);
+        for ($i = $start; $i < $length; $i++) {
+            $char = $pattern[$i];
+            if ($char === '{') {
+                $depth++;
+                continue;
+            }
+            if ($char === ',' && $depth === 1) {
+                $alternatives[] = substr($pattern, $alternativeStart, $i - $alternativeStart);
+                $alternativeStart = $i + 1;
+                continue;
+            }
+            if ($char !== '}') {
+                continue;
+            }
+            $depth--;
+            if ($depth > 0) {
+                continue;
+            }
+            $alternatives[] = substr($pattern, $alternativeStart, $i - $alternativeStart);
+            $prefix = substr($pattern, 0, $start);
+            $suffix = substr($pattern, $i + 1);
+            $expanded = [];
+            foreach ($alternatives as $alternative) {
+                foreach (self::expandBraces($prefix . $alternative . $suffix) as $expandedPattern) {
+                    $expanded[] = $expandedPattern;
+                }
+            }
+            return $expanded;
+        }
+        return [$pattern];
     }
 
     /**

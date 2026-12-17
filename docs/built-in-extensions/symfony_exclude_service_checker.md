@@ -50,6 +50,18 @@ fs_control:
       symfony_service: false
 ```
 
+An `exclude` of a Symfony config may be a single string or a list, and may use `{a,b}` alternatives
+the same way Symfony does:
+
+```yaml
+services:
+  App\:
+    resource: '../src/'
+    exclude: '../src/{DependencyInjection,Entity,Kernel.php}'
+```
+
+Alternatives that do not exist are ignored; the pattern is reported as broken only when none of them exists.
+
 The output may include extension's section something like this after that:
 
 ```output

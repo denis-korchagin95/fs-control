@@ -30,6 +30,7 @@ use function unlink;
 class SymfonyExtensionTest extends TestCase
 {
     private const NOT_EXCLUDED_CATEGORY = 'symfony_exclude_service_checker:not_excluded';
+    private const BROKEN_CATEGORY = 'symfony_exclude_service_checker:broken';
 
     private string $baseDir;
 
@@ -134,6 +135,67 @@ class SymfonyExtensionTest extends TestCase
 
         self::assertSame(
             [self::NOT_EXCLUDED_CATEGORY => ['src/Domain/View']],
+            $application->collectExtensionBaselineFindings(),
+        );
+    }
+
+    /**
+     * @test
+     */
+    public function itShouldExpandBracesInAnExclude(): void
+    {
+        file_put_contents(
+            $this->baseDir . '/config/services.yaml',
+            "services:\n  'App\\\\':\n    resource: '../src'\n    exclude: '../src/{Domain/Entity,Kernel.php}'\n",
+        );
+
+        $application = $this->buildApplication(null);
+        $application->run();
+
+        self::assertSame(
+            [self::NOT_EXCLUDED_CATEGORY => ['src/Domain/View']],
+            $application->collectExtensionBaselineFindings(),
+        );
+    }
+
+    /**
+     * @test
+     */
+    public function itShouldExpandNestedBracesInAnExcludeList(): void
+    {
+        file_put_contents(
+            $this->baseDir . '/config/services.yaml',
+            "services:\n  'App\\\\':\n    resource: '../src'\n    exclude:\n"
+            . "      - '../src/Domain/{Ent{ity,ry},Missing}'\n",
+        );
+
+        $application = $this->buildApplication(null);
+        $application->run();
+
+        self::assertSame(
+            [self::NOT_EXCLUDED_CATEGORY => ['src/Domain/View']],
+            $application->collectExtensionBaselineFindings(),
+        );
+    }
+
+    /**
+     * @test
+     */
+    public function itShouldReportABracePatternAsBrokenWhenNoAlternativeExists(): void
+    {
+        file_put_contents(
+            $this->baseDir . '/config/services.yaml',
+            "services:\n  'App\\\\':\n    resource: '../src'\n    exclude: '../src/{Missing,Gone}'\n",
+        );
+
+        $application = $this->buildApplication(null);
+        $application->run();
+
+        self::assertSame(
+            [
+                self::NOT_EXCLUDED_CATEGORY => ['src/Domain/Entity', 'src/Domain/View'],
+                self::BROKEN_CATEGORY => ['config/services.yaml::../src/{Missing,Gone}'],
+            ],
             $application->collectExtensionBaselineFindings(),
         );
     }

@@ -120,6 +120,27 @@ class SymfonyExtensionTest extends TestCase
     /**
      * @test
      */
+    public function itShouldAcceptAScalarExcludeAsASinglePattern(): void
+    {
+        // Symfony allows "exclude" to be a single string as well as a list of strings;
+        // before the fix the string was iterated directly and emitted a foreach() warning.
+        file_put_contents(
+            $this->baseDir . '/config/services.yaml',
+            "services:\n  'App\\\\':\n    resource: '../src'\n    exclude: '../src/Domain/Entity'\n",
+        );
+
+        $application = $this->buildApplication(null);
+        $application->run();
+
+        self::assertSame(
+            [self::NOT_EXCLUDED_CATEGORY => ['src/Domain/View']],
+            $application->collectExtensionBaselineFindings(),
+        );
+    }
+
+    /**
+     * @test
+     */
     public function itShouldExpandGlobConfigsToMatchingFiles(): void
     {
         // a "*" configs entry is expanded as a glob, so the single services.yaml is still found

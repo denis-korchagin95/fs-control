@@ -7,6 +7,10 @@ on:
       - 'phpcs.xml.dist'
       - 'phpstan.neon'
       - 'phpunit.xml'
+      - 'composer.json'
+      - 'composer.lock'
+      - '.github/workflows/ci_check_code.yml'
+  workflow_dispatch:
 
 jobs:
   phpstan:
@@ -25,29 +29,27 @@ jobs:
   phpcs:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
         with:
-          fetch-depth: 0
-      - name: Install PHP_CodeSniffer
-        run: |
-          curl -OL https://squizlabs.github.io/PHP_CodeSniffer/phpcs.phar
-          php phpcs.phar --version
-      - uses: thenabeel/action-phpcs@v8
-        with:
-          files: '**.php'
-          phpcs_path: php phpcs.phar
-          standard: ../../phpcs.xml.dist
-          scope: file
-          version: 3.7.1
+          php-version: "8.1"
+          coverage: none
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress --no-interaction
+      - name: Run PHP_CodeSniffer
+        run: vendor/bin/phpcs --standard=phpcs.xml.dist
   phpunit:
     needs: [phpstan, phpcs]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
         with:
-          fetch-depth: 0
-      - uses: php-actions/composer@v6
-      - uses: php-actions/phpunit@v3
-        with:
-          configuration: phpunit.xml
-          version: 9.5.26
+          php-version: "8.1"
+          coverage: none
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress --no-interaction
+      - name: Run PHPUnit
+        run: vendor/bin/phpunit --configuration=phpunit.xml
